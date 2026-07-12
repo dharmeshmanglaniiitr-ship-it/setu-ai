@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
+
+describe("outcome-led standalone landing page", () => {
+  it("is self-contained and leads with the promised business outcome", () => {
+    expect(html).toContain("Be the business more customers find, choose, and recommend.");
+    expect(html).toContain("What growing with Setu AI looks like");
+    for (const outcome of ["More presence", "More revenue", "More customers", "Stronger word of mouth"]) expect(html).toContain(outcome);
+    expect(html).not.toMatch(/<script[^>]+src=/i);
+    expect(html).not.toMatch(/<link[^>]+stylesheet/i);
+  });
+
+  it("preserves the live audit, lead, report, and Telegram behavior", () => {
+    expect(html).toContain('fetch("/api/audit"');
+    expect(html).toContain('fetch("/api/leads"');
+    expect(html).toContain("telegramUrl");
+    expect(html).toContain("See your full report");
+    expect(html).toContain("Send my full report on Telegram");
+  });
+
+  it("includes accessible mobile and reduced-motion behavior", () => {
+    expect(html).toContain('class="mobile-cta"');
+    expect(html).toContain("prefers-reduced-motion:reduce");
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain(":focus-visible");
+  });
+
+  it("uses respectful outcome-led language", () => {
+    expect(html).not.toMatch(/shopkeeper|\bcheap\b|\btiny\b|\blittle\b|\bGBP\b|\bSEO\b|\bNAP\b/i);
+    expect(html).toContain("the reputation you’ve earned");
+    expect(html).toContain("More presence. More customers. More growth.");
+  });
+});
