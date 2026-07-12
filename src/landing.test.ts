@@ -39,6 +39,13 @@ describe("outcome-led standalone landing page", () => {
     expect(html).toContain(":focus-visible");
   });
 
+  it("shows quick observability summary statistics", () => {
+    for (const id of ["obs-total", "obs-success", "obs-latency", "obs-roles", "obs-workflows", "obs-tokens"]) expect(html).toContain(`id="${id}"`);
+    expect(html).toContain("renderObservabilityStats");
+    expect(html).toContain("Success rate");
+    expect(html).toContain("Average runtime");
+  });
+
   it("uses respectful outcome-led language", () => {
     expect(html).not.toMatch(/shopkeeper|\bcheap\b|\btiny\b|\blittle\b|\bGBP\b|\bSEO\b|\bNAP\b/i);
     expect(html).toContain("the reputation you’ve earned");
