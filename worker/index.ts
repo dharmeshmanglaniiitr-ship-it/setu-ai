@@ -1,7 +1,7 @@
 import { ConvexHttpClient } from "convex/browser";
 import { Webhook } from "standardwebhooks";
 import { api } from "../convex/_generated/api";
-import { createApp } from "./app";
+import { createApp, type ObservedRun } from "./app";
 import { fetchApifyPlace, scorePublicProfile } from "./audit-service";
 import { createCheckout } from "./dodo";
 
@@ -25,6 +25,9 @@ function bearer(request: Request) {
 export default {
   async fetch(request: Request, env: Env, execution: ExecutionContext): Promise<Response> {
     const convex = new ConvexHttpClient(env.CONVEX_URL);
+    const recordRun = async (run: ObservedRun) => {
+      await convex.mutation(api.observability.recordRun, run);
+    };
     const app = createApp({
       botUsername: env.TELEGRAM_BOT_USERNAME || "firstdsmbot",
       audit: async (query, city) => {
@@ -38,11 +41,22 @@ export default {
       saveLead: async (input) => convex.mutation(api.setu.saveLead, {
         auditPublicId: input.auditToken, name: input.name, phone: input.phone, email: input.email,
       }),
+      recordRun,
+    });
+
+    app.get("/api/observability/runs", async (c) => {
+      const runs = await convex.query(api.observability.listRuns, { limit: Number(c.req.query("limit") || 100) });
+      return c.json({ runs });
     });
 
     app.get("/api/internal/leads/:leadId/report", async (c) => {
       if (!env.SETU_INTERNAL_API_TOKEN || bearer(c.req.raw) !== env.SETU_INTERNAL_API_TOKEN) return c.json({ error: "Unauthorized" }, 401);
-      const report = await convex.query(api.setu.getLeadReport, { leadPublicId: c.req.param("leadId") });
+      const startedAt = Date.now(); const leadId = c.req.param("leadId");
+      const report = await convex.query(api.setu.getLeadReport, { leadPublicId: leadId });
+      await recordRun({ publicId: `run_${crypto.randomUUID().replaceAll("-", "").slice(0,20)}`, task: "telegram-report-retrieval", agent: "telegram-manager", channel: "telegram", status: report ? "success" : "error", startedAt, endedAt: Date.now(), input: { leadId }, output: { found: !!report, business: report?.business?.name, score: report?.audit?.score }, steps: [
+        { agent: "identity-resolver", name: "Resolve public lead", status: report ? "success" : "error", startedAt, endedAt: Date.now(), input: { leadId }, output: { found: !!report } },
+        { agent: "report-specialist", name: "Assemble Telegram audit context", status: report ? "success" : "error", startedAt, endedAt: Date.now(), output: { business: report?.business?.name, findings: report?.audit?.findings?.length || 0 } },
+      ] });
       return report ? c.json(report) : c.json({ error: "Not found" }, 404);
     });
 
@@ -56,17 +70,25 @@ export default {
     app.post("/api/internal/leads/:leadId/checkout", async (c) => {
       if (!env.SETU_INTERNAL_API_TOKEN || bearer(c.req.raw) !== env.SETU_INTERNAL_API_TOKEN) return c.json({ error: "Unauthorized" }, 401);
       if (!env.DODO_PRODUCT_ID || !env.DODO_PAYMENTS_API_KEY) return c.json({ error: "Payments are not configured" }, 503);
-      const report = await convex.query(api.setu.getLeadReport, { leadPublicId: c.req.param("leadId") });
+      const startedAt = Date.now(); const leadId = c.req.param("leadId");
+      const lookupStartedAt = Date.now();
+      const report = await convex.query(api.setu.getLeadReport, { leadPublicId: leadId });
       if (!report?.lead) return c.json({ error: "Not found" }, 404);
+      const checkoutStartedAt = Date.now();
       const checkout = await createCheckout(fetch, env.DODO_PAYMENTS_API_KEY, env.DODO_MODE || "test", {
-        productId: env.DODO_PRODUCT_ID, leadId: c.req.param("leadId"), name: report.lead.name,
+        productId: env.DODO_PRODUCT_ID, leadId, name: report.lead.name,
         email: report.lead.email, phone: report.lead.phone, origin: new URL(c.req.url).origin,
       });
+      await recordRun({ publicId: `run_${crypto.randomUUID().replaceAll("-", "").slice(0,20)}`, task: "create-subscription-checkout", agent: "payment-manager", channel: "telegram", status: "success", startedAt, endedAt: Date.now(), input: { leadId, plan: "999-mo-1free" }, output: { sessionId: checkout.sessionId, checkoutCreated: true }, steps: [
+        { agent: "identity-resolver", name: "Load lead and audit context", status: "success", startedAt: lookupStartedAt, endedAt: checkoutStartedAt, input: { leadId }, output: { found: true } },
+        { agent: "payment-specialist", name: "Create Dodo 30-day trial checkout", status: "success", startedAt: checkoutStartedAt, endedAt: Date.now(), input: { plan: "999-mo-1free", mode: env.DODO_MODE || "test" }, output: { sessionId: checkout.sessionId } },
+      ] });
       return c.json(checkout);
     });
 
     app.post("/api/webhooks/dodo", async (c) => {
       if (!env.DODO_PAYMENTS_WEBHOOK_KEY) return c.json({ error: "Webhook not configured" }, 503);
+      const startedAt = Date.now();
       const raw = await c.req.text();
       const headers = {
         "webhook-id": c.req.header("webhook-id") || "",
@@ -90,8 +112,13 @@ export default {
             }));
           }
         }
+        await recordRun({ publicId: `run_${crypto.randomUUID().replaceAll("-", "").slice(0,20)}`, task: "payment-webhook", agent: "payment-manager", channel: "webhook", status: "success", startedAt, endedAt: Date.now(), input: { eventType, providerEventId: headers["webhook-id"] }, output: { leadResolved: !!leadId, processed: ["subscription.active", "subscription.renewed", "payment.succeeded"].includes(eventType) }, steps: [
+          { agent: "webhook-verifier", name: "Verify Dodo Standard Webhook signature", status: "success", startedAt, endedAt: Date.now(), output: { eventType, verified: true } },
+          { agent: "payment-specialist", name: "Reconcile payment lifecycle event", status: "success", startedAt, endedAt: Date.now(), input: { eventType }, output: { leadResolved: !!leadId } },
+        ] });
         return c.json({ received: true });
       } catch {
+        execution.waitUntil(recordRun({ publicId: `run_${crypto.randomUUID().replaceAll("-", "").slice(0,20)}`, task: "payment-webhook", agent: "payment-manager", channel: "webhook", status: "error", startedAt, endedAt: Date.now(), input: { providerEventId: headers["webhook-id"] }, error: "Invalid webhook signature", steps: [{ agent: "webhook-verifier", name: "Verify Dodo Standard Webhook signature", status: "error", startedAt, endedAt: Date.now(), error: "Invalid webhook signature" }] }));
         return c.json({ error: "Invalid signature" }, 401);
       }
     });

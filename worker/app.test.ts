@@ -12,12 +12,13 @@ const findings = AUDIT_FACTORS.map((factor) => ({
   impact: "+ trust",
 }));
 
-function deps(): AppDependencies {
+function deps(overrides: Partial<AppDependencies> = {}): AppDependencies {
   return {
     audit: async () => ({ score: 86, biz: "Peacock Salon", category: "Beauty salon", source: "apify" as const, findings }),
     saveAudit: async () => "audit_public_123",
     saveLead: async () => "lead_public_123",
     botUsername: "firstdsmbot",
+    ...overrides,
   };
 }
 
@@ -58,5 +59,19 @@ describe("Setu API", () => {
       leadId: "lead_public_123",
       telegramUrl: "https://t.me/firstdsmbot?start=lead_public_123",
     });
+  });
+
+  it("records an ordered multi-agent trace for an audit", async () => {
+    const observed: any[] = [];
+    const response = await createApp(deps({ recordRun: async run => { observed.push(run); } })).request("/api/audit", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "Peacock Salon Mumbai" }),
+    });
+    expect(response.status).toBe(200);
+    expect(observed).toHaveLength(1);
+    expect(observed[0]).toMatchObject({ task: "google-profile-audit", status: "success" });
+    expect(observed[0].steps.map((step: any) => step.agent)).toEqual(["audit-intake", "maps-researcher", "state-manager"]);
+    expect(observed[0].steps.every((step: any) => step.endedAt >= step.startedAt)).toBe(true);
   });
 });

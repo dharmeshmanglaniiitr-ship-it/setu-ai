@@ -52,7 +52,7 @@ export default function App() {
   }
 
   return <>
-    <header><a className="brand" href="#top"><span className="brand-mark">से</span><span>Setu AI</span></a><nav className="nav-links" aria-label="Main navigation"><a href="#how">How it works</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></nav><a className="nav-cta" href="#audit">Run free audit <span>→</span></a></header>
+    <header><a className="brand" href="#top"><span className="brand-mark">से</span><span>Setu AI</span></a><nav className="nav-links" aria-label="Main navigation"><a href="#how">How it works</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a><a href="/observability">Live traces</a></nav><a className="nav-cta" href="#audit">Run free audit <span>→</span></a></header>
     <main id="top">
       <section className="hero" id="audit">
         <div className="hero-copy">
