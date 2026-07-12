@@ -24,6 +24,11 @@ describe("outcome-led standalone landing page", () => {
     expect(html).toContain("See your full report");
     expect(html).toContain("Send my full report on Telegram");
     expect(html).toContain('fetch("/api/report-chat"');
+    expect(html).toContain('fetch("/api/fix-plan"');
+    expect(html).toContain("Fix my listing");
+    expect(html).toContain("Prepared for your approval");
+    expect(html).toContain('fetch("/api/fix-plan/approval"');
+    expect(html).toContain("Approve this solution");
     expect(html).toContain("Ask Setu about this report");
   });
 

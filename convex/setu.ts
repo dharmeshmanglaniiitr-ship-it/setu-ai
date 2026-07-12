@@ -76,6 +76,65 @@ export const bindTelegram = mutation({
   },
 });
 
+export const saveFixPlan = mutation({
+  args: { leadPublicId: v.string(), plan: v.array(v.any()), solutions: v.array(v.any()) },
+  handler: async (ctx, args) => {
+    const lead = await ctx.db.query("leads").withIndex("by_public_id", q => q.eq("publicId", args.leadPublicId)).unique();
+    if (!lead) throw new Error("Lead not found");
+    const existing = await ctx.db.query("tasks").withIndex("by_lead", q => q.eq("leadId", lead._id)).collect();
+    if (existing.length) return { duplicate: true, tasks: existing };
+    const now = Date.now();
+    const tasks = [];
+    for (const solution of args.solutions) {
+      const planned = args.plan.find((item: any) => item.factor === solution.factor) || {};
+      const taskPublicId = publicId("task");
+      const taskId = await ctx.db.insert("tasks", {
+        publicId: taskPublicId, leadId: lead._id, businessId: lead.businessId, auditId: lead.auditId,
+        type: String(solution.factor || "listing_fix"), status: "done",
+        assignedAgent: String(solution.specialist || planned.specialist || "owner_prompt"),
+        input: planned, output: solution,
+        approval: { required: true, status: "pending" }, createdBy: "gmb_ops_manager",
+        createdAt: now, updatedAt: now,
+      });
+      tasks.push(await ctx.db.get(taskId));
+    }
+    const memoryEntries = [
+      { layer: "task" as const, key: "latest_fix_plan", value: { plan: args.plan, taskCount: tasks.length } },
+      { layer: "history" as const, key: `fix_plan_${now}`, value: { createdAt: now, factors: args.plan.map((item: any) => item.factor) } },
+      { layer: "policy" as const, key: "publishing_guardrails", value: { approvalRequired: true, noFabricatedReviews: true, negativeReviewsEscalate: true, autoPublish: false } },
+    ];
+    for (const entry of memoryEntries) await ctx.db.insert("memory", { businessId: lead.businessId, ...entry, updatedAt: now });
+    return { duplicate: false, tasks };
+  },
+});
+
+export const setTaskApproval = mutation({
+  args: {
+    leadPublicId: v.string(), factor: v.string(),
+    status: v.union(v.literal("approved"), v.literal("rejected")),
+  },
+  handler: async (ctx, args) => {
+    const lead = await ctx.db.query("leads").withIndex("by_public_id", q => q.eq("publicId", args.leadPublicId)).unique();
+    if (!lead) throw new Error("Lead not found");
+    const tasks = await ctx.db.query("tasks").withIndex("by_lead", q => q.eq("leadId", lead._id)).collect();
+    const task = tasks.find(item => item.type === args.factor);
+    if (!task) throw new Error("Task not found");
+    await ctx.db.patch(task._id, { approval: { required: true, status: args.status, by: "owner-web" }, updatedAt: Date.now() });
+    return { publicId: task.publicId, factor: task.type, status: args.status };
+  },
+});
+
+export const getFixPlan = query({
+  args: { leadPublicId: v.string() },
+  handler: async (ctx, args) => {
+    const lead = await ctx.db.query("leads").withIndex("by_public_id", q => q.eq("publicId", args.leadPublicId)).unique();
+    if (!lead) return null;
+    const tasks = await ctx.db.query("tasks").withIndex("by_lead", q => q.eq("leadId", lead._id)).collect();
+    if (!tasks.length) return null;
+    return { tasks: tasks.sort((a, b) => a.createdAt - b.createdAt) };
+  },
+});
+
 export const recordPayment = mutation({
   args: { leadPublicId: v.string(), dodoRef: v.string(), providerEventId: v.string(), status: v.string() },
   handler: async (ctx, args) => {

@@ -32,6 +32,8 @@ export interface ObservedRun {
   input?: unknown;
   output?: unknown;
   error?: string;
+  tokens?: number;
+  costUsd?: number;
   steps: TraceStep[];
 }
 
