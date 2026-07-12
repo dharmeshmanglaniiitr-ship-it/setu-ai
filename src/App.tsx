@@ -25,7 +25,10 @@ export default function App() {
       const data = await response.json() as AuditResult & { error?: string };
       if (!response.ok) throw new Error(data.error || "Audit failed");
       setAudit(data); setStage("complete");
-      window.setTimeout(() => document.querySelector("#report")?.scrollIntoView({ behavior: "smooth" }), 80);
+      window.setTimeout(() => {
+        const report = document.querySelector("#report");
+        if (report && "scrollIntoView" in report) report.scrollIntoView({ behavior: "smooth" });
+      }, 80);
     } catch (err) { setError(err instanceof Error ? err.message : "Please try again."); setStage("error"); }
     finally { window.clearTimeout(timer); }
   }
@@ -41,6 +44,10 @@ export default function App() {
       const data = await response.json() as { telegramUrl?: string; error?: string };
       if (!response.ok || !data.telegramUrl) throw new Error(data.error || "Could not save your report.");
       setTelegramUrl(data.telegramUrl);
+      window.setTimeout(() => {
+        const fullReport = document.querySelector("#full-report");
+        if (fullReport && "scrollIntoView" in fullReport) fullReport.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 80);
     } catch (err) { setError(err instanceof Error ? err.message : "Please try again."); }
   }
 
@@ -70,16 +77,35 @@ export default function App() {
       {audit && <section className="report" id="report">
         <div className="report-title"><span className="score-pill">{audit.score}/100</span><div><span className="eyebrow">Google health score</span><h2>{audit.biz} can be easier to find.</h2><p>These are the highest-impact public gaps we found.</p></div></div>
         <div className="issue-grid">{issues.map(issue => <article key={issue.factor}><span className={`status ${issue.status}`}>{issue.status === "bad" ? "Fix first" : "Improve"}</span><h3>{issue.label}</h3><p>{issue.finding}</p><div className="fix"><b>Do this:</b> {issue.fix}</div></article>)}</div>
-        <div className="locked-report">
+        {!telegramUrl ? <div className="locked-report">
           <div className="blurred">{audit.findings.slice(3, 7).map(f => <div key={f.factor}><b>{f.label}</b><span>{f.finding}</span></div>)}</div>
           <form className="lead-gate" onSubmit={captureLead}>
-            {!telegramUrl ? <><span className="lock">↗</span><h2>Unlock your full report</h2><p>Get all 10 checks and the exact fixes on Telegram.</p>
-              <input aria-label="Your name" required minLength={2} placeholder="Your name" value={lead.name} onChange={e => setLead({ ...lead, name: e.target.value })} />
-              <input aria-label="Phone number" required placeholder="+91 98765 43210" value={lead.phone} onChange={e => setLead({ ...lead, phone: e.target.value })} />
-              <input aria-label="Email" required type="email" placeholder="you@business.com" value={lead.email} onChange={e => setLead({ ...lead, email: e.target.value })} />
-              <button type="submit">Get my full report</button><small>Free. We’ll only contact you about your audit.</small></> : <><span className="lock">✓</span><h2>Your report is ready</h2><p>Continue with Setu AI on Telegram.</p><a className="telegram" href={telegramUrl}>Open my report on Telegram →</a></>}
+            <span className="lock">↗</span><h2>Unlock your full report</h2><p>See all 10 checks and exact fixes here. Telegram is optional.</p>
+            <input aria-label="Your name" required minLength={2} placeholder="Your name" value={lead.name} onChange={e => setLead({ ...lead, name: e.target.value })} />
+            <input aria-label="Phone number" required placeholder="+91 98765 43210" value={lead.phone} onChange={e => setLead({ ...lead, phone: e.target.value })} />
+            <input aria-label="Email" required type="email" placeholder="you@business.com" value={lead.email} onChange={e => setLead({ ...lead, email: e.target.value })} />
+            <button type="submit">Get my full report</button><small>Free. We’ll only contact you about your audit.</small>
           </form>
-        </div>
+        </div> : <div className="full-report" id="full-report">
+          <div className="full-report-head">
+            <div><span className="eyebrow">Public report unlocked</span><h2>Your complete Google profile report</h2><p>Every public signal we checked, what it means, and the clearest next action.</p><a className="telegram-inline" href={telegramUrl}>Send this report to Telegram →</a></div>
+            <div className="report-summary" aria-label="Audit summary">
+              <div><b>{audit.findings.filter(f => f.status === "bad").length}</b><span>Fix first</span></div>
+              <div><b>{audit.findings.filter(f => f.status === "warn").length}</b><span>Improve</span></div>
+              <div><b>{audit.findings.filter(f => f.status === "ok").length}</b><span>Looking good</span></div>
+            </div>
+          </div>
+          <div className="priority-banner"><span>01</span><div><b>Start here</b><p>{issues[0]?.fix || "Keep every public detail accurate and fresh."}</p></div><strong>{issues[0]?.impact || "+ trust"}</strong></div>
+          <div className="full-findings">{audit.findings.map((finding, index) => <article key={finding.factor} className={`full-finding ${finding.status}`}>
+            <div className="finding-index">{String(index + 1).padStart(2, "0")}</div>
+            <div className="finding-copy"><div className="finding-title"><h3>{finding.label}</h3><span className={`status ${finding.status}`}>{finding.status === "ok" ? "Good" : finding.status === "warn" ? "Improve" : "Fix first"}</span></div><p>{finding.finding}</p><div className="finding-action"><b>Recommended action</b><span>{finding.fix}</span></div></div>
+            <div className="impact-tag">{finding.impact}</div>
+          </article>)}</div>
+          <div className="report-next">
+            <div className="locked-insight"><span>🔒 Optional private insights</span><h3>Connect your profile to add customer actions</h3><p>Calls, clicks and direction requests are private to your Google profile. Connect it during your free month to unlock the real numbers—Setu never invents them.</p></div>
+            <div className="telegram-card"><span className="telegram-icon">↗</span><div><h3>Take this report with you</h3><p>Continue on Telegram for the same report, quick questions and your next steps.</p></div><a className="telegram" href={telegramUrl}>Continue on Telegram →</a></div>
+          </div>
+        </div>}
       </section>}
 
       <section className="outcomes"><span className="eyebrow">One AI worker. Real weekly progress.</span><h2>More customers find you.<br />Setu handles the busywork.</h2><div className="cards">
@@ -88,7 +114,7 @@ export default function App() {
 
       <section className="pricing"><div><span className="eyebrow">Simple pricing</span><h2>An agency-sized outcome.<br />Not an agency-sized bill.</h2></div><div className="price-card"><span>Setu AI</span><div className="price"><b>₹999</b><small>/ month</small></div><strong>First month FREE</strong><ul><li>Full profile improvement plan</li><li>Weekly Google post drafts</li><li>Review reply assistance</li><li>Simple Telegram support</li></ul><a href="#audit">Start with a free audit</a><small>Cancel anytime. Trial terms confirmed at checkout.</small></div></section>
 
-      <section className="steps"><span className="eyebrow">How it works</span><h2>From “not sure” to a clear plan.</h2><div>{[['1','Paste your listing','Share your business name or Google Maps link.'],['2','Get your report','See your score, biggest gaps and fixes on Telegram.'],['3','Let Setu help','Start your free month and improve one thing at a time.']].map(s => <article key={s[0]}><b>{s[0]}</b><h3>{s[1]}</h3><p>{s[2]}</p></article>)}</div></section>
+      <section className="steps"><span className="eyebrow">How it works</span><h2>From “not sure” to a clear plan.</h2><div>{[['1','Paste your listing','Share your business name or Google Maps link.'],['2','Get your full report','See every check and exact fix on this page, with Telegram as an optional companion.'],['3','Let Setu help','Start your free month and improve one thing at a time.']].map(s => <article key={s[0]}><b>{s[0]}</b><h3>{s[1]}</h3><p>{s[2]}</p></article>)}</div></section>
 
       <section className="faq"><span className="eyebrow">Questions, answered</span><h2>No jargon. No surprises.</h2>{[['Is the audit really free?','Yes. The public Google profile check is free and needs no login.'],['Do I need technical knowledge?','No. Setu explains every issue in plain English and gives you the next step.'],['Which businesses can use Setu?','Any local business—clinics, salons, gyms, cafés, shops, studios and more.'],['What data can Setu see?','Only public profile information for the free audit. Calls, clicks and direction requests remain private until you connect your profile.']].map(q => <details key={q[0]}><summary>{q[0]}</summary><p>{q[1]}</p></details>)}</section>
     </main>
