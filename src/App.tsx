@@ -18,7 +18,7 @@ export default function App() {
   async function runAudit(event: FormEvent) {
     event.preventDefault();
     if (query.trim().length < 2) return;
-    setError(""); setAudit(null); setStage("fetching");
+    setError(""); setAudit(null); setTelegramUrl(""); setStage("fetching");
     const timer = window.setTimeout(() => setStage("scoring"), 700);
     try {
       const response = await fetch("/api/audit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query: query.trim() }) });
