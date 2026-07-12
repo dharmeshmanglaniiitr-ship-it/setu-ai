@@ -7,6 +7,10 @@ const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
 describe("outcome-led standalone landing page", () => {
   it("is self-contained and leads with the promised business outcome", () => {
     expect(html).toContain("Be the business more customers find, choose, and recommend.");
+    expect(html).toContain("Paste your Google Maps or Google share link");
+    expect(html).toContain("https://maps.app.goo.gl/");
+    expect(html).toContain("https://share.google/");
+    expect(html).not.toContain("e.g. Sharma Dental Clinic, Jaipur");
     expect(html).toContain("What growing with Setu AI looks like");
     for (const outcome of ["More presence", "More revenue", "More customers", "Stronger word of mouth"]) expect(html).toContain(outcome);
     expect(html).not.toMatch(/<script[^>]+src=/i);
