@@ -39,6 +39,19 @@ describe("outcome-led standalone landing page", () => {
     expect(html).toContain(":focus-visible");
   });
 
+  it("provides quick access to the product demo and source code", () => {
+    expect(html).toContain('id="demo"');
+    expect(html).toContain('<iframe');
+    expect(html).toContain('https://jam.dev/c/d7d161eb-1817-4c6e-bb27-c69a00587945');
+    expect(html).toContain('https://customer-9o3ovno0sscvd4n0.cloudflarestream.com/4ce9924f735d01f32e8e60a6cc36c745/iframe');
+    expect(html).toContain('https://github.com/dharmeshmanglaniiitr-ship-it/setu-ai');
+    expect(html).toContain('title="Setu AI product demo"');
+    expect(html).toContain('id="demo-play"');
+    expect(html).toContain('id="demo-video"');
+    expect(html).toContain("wireDemoPlayer");
+    expect(html).toContain('rel="noopener noreferrer"');
+  });
+
   it("makes the 30-second report wait explicit and shows progress", () => {
     expect(html).toContain("Usually ready in about 30 seconds");
     expect(html).toContain("Your score, top findings, and clear next steps will appear below on this page.");
