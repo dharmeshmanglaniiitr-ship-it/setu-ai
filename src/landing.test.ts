@@ -39,6 +39,17 @@ describe("outcome-led standalone landing page", () => {
     expect(html).toContain(":focus-visible");
   });
 
+  it("makes the 30-second report wait explicit and shows progress", () => {
+    expect(html).toContain("Usually ready in about 30 seconds");
+    expect(html).toContain("Your score, top findings, and clear next steps will appear below on this page.");
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain('id="audit-loader-time"');
+    expect(html).toContain("startAuditLoader");
+    expect(html).toContain("finishAuditLoader");
+    expect(html).toContain("Your live score will appear when the check is complete.");
+    expect(html).not.toContain("60-second");
+  });
+
   it("shows quick observability summary statistics", () => {
     for (const id of ["obs-total", "obs-success", "obs-latency", "obs-roles", "obs-workflows", "obs-tokens"]) expect(html).toContain(`id="${id}"`);
     expect(html).toContain("renderObservabilityStats");
