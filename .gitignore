@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.dev.vars
+.env
+.env.local
+.convex/
+.wrangler/
+playwright-report/
+test-results/
+receipts/
+*.tsbuildinfo
+.DS_Store

@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "setu-ai-worker",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-07-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "not_found_handling": "single-page-application" },
+  "vars": {
+    "TELEGRAM_BOT_USERNAME": "firstdsmbot",
+    "DODO_MODE": "test"
+  }
+}
