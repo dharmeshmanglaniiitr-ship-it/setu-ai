@@ -2,6 +2,49 @@ import { AUDIT_FACTORS, computeAuditScore, type AuditResult, type AuditStatus, t
 
 type Place = Record<string, any>;
 
+export async function resolveGoogleShareInput(query: string, fetcher: typeof fetch = fetch): Promise<string> {
+  let inputUrl: URL;
+  try { inputUrl = new URL(query); } catch { return query; }
+  if (inputUrl.hostname !== "share.google") return query;
+  const isOpaque = (value: string) => value.length > 30 && /^[A-Za-z0-9_-]+$/.test(value);
+  let current = inputUrl;
+  for (let redirects = 0; redirects < 6; redirects++) {
+    const response = await fetcher(current, {
+      redirect: "manual",
+      headers: { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126 Safari/537.36", "accept-language": "en-IN,en;q=0.9" },
+    });
+    const location = response.headers.get("location");
+    if (response.status >= 300 && response.status < 400 && location) {
+      current = new URL(location, current);
+      const redirectQuery = current.searchParams.get("q")?.trim();
+      if (redirectQuery && current.pathname !== "/share.google" && !isOpaque(redirectQuery)) return redirectQuery;
+      continue;
+    }
+    current = new URL(response.url || current.href);
+    const finalQuery = current.searchParams.get("q")?.trim();
+    if (finalQuery && !isOpaque(finalQuery)) return finalQuery;
+    const html = await response.text();
+    const title = html.match(/<title[^>]*>(.*?)\s+-\s+Google Search<\/title>/i)?.[1]
+      ?.replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"').trim();
+    if (title) return title;
+    break;
+  }
+  try {
+    const expanded = await fetcher(`https://unshorten.me/json/${encodeURIComponent(query)}`, { headers: { accept: "application/json" } });
+    if (expanded.ok) {
+      const data = await expanded.json() as { resolved_url?: string };
+      let expandedUrl = data.resolved_url ? new URL(data.resolved_url) : undefined;
+      for (let nested = 0; expandedUrl && nested < 3; nested++) {
+        const expandedQuery = expandedUrl.searchParams.get("q")?.trim();
+        if (expandedQuery && !isOpaque(expandedQuery)) return expandedQuery;
+        const continuation = expandedUrl.searchParams.get("continue");
+        expandedUrl = continuation ? new URL(continuation) : undefined;
+      }
+    }
+  } catch { /* The direct resolver remains the fallback. */ }
+  return current.href;
+}
+
 export function buildApifyInput(query: string, city?: string) {
   const common = { maxCrawledPlacesPerSearch: 1, scrapePlaceDetailPage: true, maxReviews: 20, reviewsSort: "newest", language: "en", countryCode: "in" };
   if (/^https?:\/\//i.test(query)) return { ...common, startUrls: [{ url: query }] };
@@ -41,10 +84,14 @@ export function scorePublicProfile(place: Place): Omit<AuditResult, "auditToken"
 }
 
 export async function fetchApifyPlace(token: string, query: string, city?: string): Promise<Place> {
+  const normalizedQuery = await resolveGoogleShareInput(query);
   const actor = encodeURIComponent("compass/crawler-google-places");
   const url = `https://api.apify.com/v2/acts/${actor}/run-sync-get-dataset-items?token=${encodeURIComponent(token)}&timeout=90`;
-  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(buildApifyInput(query, city)) });
-  if (!response.ok) throw new Error(`Apify failed with ${response.status}`);
+  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(buildApifyInput(normalizedQuery, city)) });
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 500);
+    throw new Error(`Apify failed with ${response.status}; normalized=${normalizedQuery}; detail=${detail}`);
+  }
   const rows = await response.json() as Place[];
   if (!rows.length) throw new Error("No Google listing found");
   return rows[0];
