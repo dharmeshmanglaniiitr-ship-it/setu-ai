@@ -4,6 +4,7 @@ import { api } from "../convex/_generated/api";
 import { createApp, type ObservedRun } from "./app";
 import { fetchApifyPlace, scorePublicProfile } from "./audit-service";
 import { createCheckout } from "./dodo";
+import { askReportAssistant, type ChatTurn } from "./report-chat";
 
 interface Env {
   APIFY_API_TOKEN: string;
@@ -16,6 +17,8 @@ interface Env {
   SETU_INTERNAL_API_TOKEN: string;
   HERMES_WEBHOOK_URL?: string;
   HERMES_WEBHOOK_SECRET?: string;
+  OPENAI_API_KEY?: string;
+  OPENAI_CHAT_MODEL?: string;
 }
 
 function bearer(request: Request) {
@@ -47,6 +50,29 @@ export default {
     app.get("/api/observability/runs", async (c) => {
       const runs = await convex.query(api.observability.listRuns, { limit: Number(c.req.query("limit") || 100) });
       return c.json({ runs });
+    });
+
+    app.post("/api/report-chat", async (c) => {
+      if (!env.OPENAI_API_KEY) return c.json({ error: "Report assistant is not configured" }, 503);
+      const startedAt = Date.now();
+      const body = await c.req.json<{ leadId?: string; question?: string; history?: ChatTurn[] }>().catch(() => ({}) as { leadId?: string; question?: string; history?: ChatTurn[] });
+      const leadId = String(body.leadId || "").trim();
+      const question = String(body.question || "").trim();
+      if (!/^lead_[a-zA-Z0-9]+$/.test(leadId) || question.length < 2 || question.length > 1200) return c.json({ error: "Ask a short question about this report." }, 400);
+      const report = await convex.query(api.setu.getLeadReport, { leadPublicId: leadId });
+      if (!report) return c.json({ error: "Report not found" }, 404);
+      try {
+        const answer = await askReportAssistant(fetch, env.OPENAI_API_KEY, report, Array.isArray(body.history) ? body.history : [], question, env.OPENAI_CHAT_MODEL || "gpt-4.1-mini");
+        execution.waitUntil(recordRun({ publicId: `run_${crypto.randomUUID().replaceAll("-", "").slice(0,20)}`, task: "report-conversation", agent: "growth-adviser", channel: "web", status: "success", startedAt, endedAt: Date.now(), input: { leadId, questionLength: question.length }, output: { answerLength: answer.length }, steps: [
+          { agent: "report-context", name: "Load and ground the selected report", status: "success", startedAt, endedAt: Date.now(), input: { leadId }, output: { business: report.business?.name, score: report.audit?.score } },
+          { agent: "growth-adviser", name: "Answer the owner's report question", status: "success", startedAt, endedAt: Date.now(), output: { answerLength: answer.length } },
+        ] }));
+        return c.json({ answer });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Report assistant failed";
+        execution.waitUntil(recordRun({ publicId: `run_${crypto.randomUUID().replaceAll("-", "").slice(0,20)}`, task: "report-conversation", agent: "growth-adviser", channel: "web", status: "error", startedAt, endedAt: Date.now(), input: { leadId, questionLength: question.length }, error: message, steps: [{ agent: "growth-adviser", name: "Answer the owner's report question", status: "error", startedAt, endedAt: Date.now(), error: message }] }));
+        return c.json({ error: "The report assistant is unavailable right now. Please try again." }, 502);
+      }
     });
 
     app.get("/api/internal/leads/:leadId/report", async (c) => {

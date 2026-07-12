@@ -19,6 +19,8 @@ describe("outcome-led standalone landing page", () => {
     expect(html).toContain("telegramUrl");
     expect(html).toContain("See your full report");
     expect(html).toContain("Send my full report on Telegram");
+    expect(html).toContain('fetch("/api/report-chat"');
+    expect(html).toContain("Ask Setu about this report");
   });
 
   it("includes accessible mobile and reduced-motion behavior", () => {
