@@ -1,6 +1,31 @@
 import { AUDIT_FACTORS, computeAuditScore, type AuditResult, type AuditStatus, type Finding } from "../src/lib/audit";
+import type { GooglePlaceMatch } from "./places-service";
 
 type Place = Record<string, any>;
+
+export function hasPlaceGaps(place: Place): boolean {
+  const hoursCount = Array.isArray(place.openingHours) ? place.openingHours.length : Object.keys(place.openingHours || {}).length;
+  return !place.placeId
+    || !String(place.description || "").trim()
+    || hoursCount === 0
+    || !place.address || !place.phone || !place.website
+    || !(Number(place.reviewsCount || 0) > 0);
+}
+
+export function mergePlaceSources(place: Place, match?: GooglePlaceMatch | null): Place {
+  if (!match) return place;
+  const merged: Place = { ...place };
+  if (!merged.placeId && match.placeId) merged.placeId = match.placeId;
+  if (!String(merged.description || "").trim() && match.editorialSummary) merged.description = match.editorialSummary;
+  const hoursCount = Array.isArray(merged.openingHours) ? merged.openingHours.length : Object.keys(merged.openingHours || {}).length;
+  if (hoursCount === 0 && match.weekdayDescriptions?.length) merged.openingHours = match.weekdayDescriptions;
+  if (!merged.address && match.formattedAddress) merged.address = match.formattedAddress;
+  if (!merged.phone && match.nationalPhoneNumber) merged.phone = match.nationalPhoneNumber;
+  if (!merged.website && match.websiteUri) merged.website = match.websiteUri;
+  if (!(Number(merged.reviewsCount || 0) > 0) && match.userRatingCount) merged.reviewsCount = match.userRatingCount;
+  if (!(Number(merged.totalScore || 0) > 0) && match.rating) merged.totalScore = match.rating;
+  return merged;
+}
 
 export async function resolveGoogleShareInput(query: string, fetcher: typeof fetch = fetch): Promise<string> {
   let inputUrl: URL;
@@ -58,12 +83,14 @@ function item(factor: typeof AUDIT_FACTORS[number], status: AuditStatus, finding
 export function scorePublicProfile(place: Place): Omit<AuditResult, "auditToken"> {
   const f = Object.fromEntries(AUDIT_FACTORS.map(x => [x.key, x])) as Record<string, typeof AUDIT_FACTORS[number]>;
   const description = String(place.description || "");
-  const photos = Array.isArray(place.imageUrls) ? place.imageUrls.length : Number(place.imagesCount || 0);
+  const photos = Math.max(Array.isArray(place.imageUrls) ? place.imageUrls.length : 0, Number(place.imagesCount || 0));
   const reviews = Number(place.reviewsCount || 0);
   const rating = Number(place.totalScore || 0);
   const reviewRows = Array.isArray(place.reviews) ? place.reviews : [];
   const responses = reviewRows.length ? reviewRows.filter((r: Place) => r.responseFromOwnerText || r.responseFromOwner).length / reviewRows.length : 0;
-  const posts = Array.isArray(place.updatesFromCustomers) ? place.updatesFromCustomers.length : 0;
+  const ownerPosts = Array.isArray(place.ownerUpdates) ? place.ownerUpdates.length : 0;
+  const customerUpdates = Array.isArray(place.updatesFromCustomers) ? place.updatesFromCustomers.length : (place.updatesFromCustomers ? 1 : 0);
+  const posts = ownerPosts + customerUpdates;
   const hours = Array.isArray(place.openingHours) ? place.openingHours.length : Object.keys(place.openingHours || {}).length;
   const qa = Array.isArray(place.questionsAndAnswers) ? place.questionsAndAnswers : [];
   const answeredQa = qa.filter((q: Place) => q.answer || q.answers?.length).length;
@@ -72,7 +99,13 @@ export function scorePublicProfile(place: Place): Omit<AuditResult, "auditToken"
     item(f.category, place.categoryName ? "ok" : "bad", place.categoryName ? `Primary category is set to ${place.categoryName}.` : "No specific primary category was visible.", "Choose the single most specific category for the main service.", "+ reach"),
     item(f.description, description.length >= 700 ? "ok" : description.length >= 200 ? "warn" : "bad", description ? `The public description is ${description.length} characters long.` : "No public business description was found.", "Add a clear description covering services, area and what makes the business useful.", "+ trust"),
     item(f.photos, photos >= 15 ? "ok" : photos >= 6 ? "warn" : "bad", `${photos} public photos were found.`, "Add at least 15 varied photos, then publish fresh photos regularly.", "+ trust"),
-    item(f.posts, posts > 0 ? "warn" : "bad", posts ? `${posts} public customer updates were visible; recent owner post cadence could not be confirmed.` : "No recent public post activity was visible.", "Publish one helpful offer, update or customer story every week.", "+ calls"),
+    item(f.posts, posts > 0 ? "warn" : "bad",
+      ownerPosts > 0
+        ? `${ownerPosts} recent owner post${ownerPosts === 1 ? "" : "s"} were visible.`
+        : customerUpdates > 0
+          ? `${customerUpdates} public customer update${customerUpdates === 1 ? "" : "s"} were visible; recent owner post cadence could not be confirmed.`
+          : "No recent public post activity was visible.",
+      "Publish one helpful offer, update or customer story every week.", "+ calls"),
     item(f.reviews, reviews >= 50 && rating >= 4.2 ? "ok" : reviews >= 10 && rating >= 4 ? "warn" : "bad", `${reviews} reviews with a ${rating || "not visible"} rating were found.`, "Ask recent happy customers for honest Google reviews.", "+ trust"),
     item(f.responses, responses >= .9 ? "ok" : responses >= .5 ? "warn" : "bad", reviewRows.length ? `${Math.round(responses * 100)}% of the sampled reviews had an owner response.` : "Review-response coverage was not visible in the public sample.", "Reply personally to every new review, including critical feedback.", "+ trust"),
     item(f.hours, hours >= 7 ? "ok" : hours > 0 ? "warn" : "bad", hours ? `Public opening hours were listed for ${hours} day entries.` : "Complete public opening hours were not found.", "Add complete regular and holiday hours.", "+ walk-ins"),
@@ -80,7 +113,7 @@ export function scorePublicProfile(place: Place): Omit<AuditResult, "auditToken"
     item(f.qa, qa.length && answeredQa === qa.length ? "ok" : qa.length ? "warn" : "bad", qa.length ? `${answeredQa} of ${qa.length} visible questions had answers.` : "No answered public questions were found.", "Answer every question and add useful customer FAQs.", "+ trust"),
     item(f.nap, place.address && place.phone && place.website ? "ok" : place.address && place.phone ? "warn" : "bad", `Address ${place.address ? "is visible" : "was not found"}; phone ${place.phone ? "is visible" : "was not found"}; website ${place.website ? "is linked" : "is not linked"}.`, "Keep name, address and phone consistent and add the best website or booking link.", "+ calls"),
   ];
-  return { score: computeAuditScore(findings), biz: String(place.title || "Local business"), category: String(place.categoryName || "Local business"), source: "apify", findings };
+  return { score: computeAuditScore(findings), biz: String(place.title || "Local business"), category: String(place.categoryName || "Local business"), source: "apify", findings, placeId: place.placeId || undefined };
 }
 
 export async function fetchApifyPlace(token: string, query: string, city?: string): Promise<Place> {

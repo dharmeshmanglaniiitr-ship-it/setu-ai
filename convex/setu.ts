@@ -14,7 +14,7 @@ function publicId(prefix: string) {
 export const saveAudit = mutation({
   args: {
     query: v.string(), biz: v.string(), category: v.string(), score: v.number(),
-    findings: v.array(finding), sourceSnapshot: v.optional(v.any()),
+    findings: v.array(finding), sourceSnapshot: v.optional(v.any()), placeId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
@@ -22,7 +22,7 @@ export const saveAudit = mutation({
     const businessId = await ctx.db.insert("businesses", {
       publicId: businessPublicId, name: args.biz,
       mapsUrl: args.query.startsWith("http") ? args.query : undefined,
-      category: args.category, createdAt: now,
+      category: args.category, placeId: args.placeId, createdAt: now,
     });
     const auditPublicId = publicId("audit");
     await ctx.db.insert("audits", {

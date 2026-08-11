@@ -2,13 +2,15 @@ import { ConvexHttpClient } from "convex/browser";
 import { Webhook } from "standardwebhooks";
 import { api } from "../convex/_generated/api";
 import { createApp, type ObservedRun, type TraceStep } from "./app";
-import { fetchApifyPlace, scorePublicProfile } from "./audit-service";
+import { fetchApifyPlace, hasPlaceGaps, mergePlaceSources, scorePublicProfile } from "./audit-service";
+import { resolveGooglePlace } from "./places-service";
 import { createCheckout } from "./dodo";
 import { askReportAssistant, type ChatTurn } from "./report-chat";
 import { runFixCrew } from "./fix-plan";
 
 interface Env {
   APIFY_API_TOKEN: string;
+  GOOGLE_PLACES_API_KEY?: string;
   CONVEX_URL: string;
   DODO_PAYMENTS_API_KEY: string;
   DODO_PAYMENTS_WEBHOOK_KEY: string;
@@ -37,10 +39,20 @@ export default {
       audit: async (query, city) => {
         if (!env.APIFY_API_TOKEN) throw new Error("APIFY_API_TOKEN is not configured");
         const place = await fetchApifyPlace(env.APIFY_API_TOKEN, query, city);
-        return scorePublicProfile(place);
+        let merged = place;
+        if (env.GOOGLE_PLACES_API_KEY && hasPlaceGaps(place)) {
+          try {
+            const textQuery = city ? `${String(place.title || "")}, ${city}` : String(place.title || "");
+            const match = await resolveGooglePlace(fetch, env.GOOGLE_PLACES_API_KEY, textQuery);
+            merged = mergePlaceSources(place, match);
+          } catch (error) {
+            console.error("places_api_enrichment_failed", error instanceof Error ? error.message : "unknown");
+          }
+        }
+        return scorePublicProfile(merged);
       },
       saveAudit: async (result, query) => convex.mutation(api.setu.saveAudit, {
-        query, biz: result.biz, category: result.category, score: result.score, findings: result.findings,
+        query, biz: result.biz, category: result.category, score: result.score, findings: result.findings, placeId: result.placeId,
       }),
       saveLead: async (input) => convex.mutation(api.setu.saveLead, {
         auditPublicId: input.auditToken, name: input.name, phone: input.phone, email: input.email,

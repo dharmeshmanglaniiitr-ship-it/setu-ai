@@ -34,6 +34,7 @@ export const AuditResultSchema = z.object({
   category: z.string(),
   source: z.literal("apify"),
   findings: z.array(FindingSchema).length(10),
+  placeId: z.string().optional(),
 });
 export type AuditResult = z.infer<typeof AuditResultSchema>;
 

@@ -3,12 +3,12 @@
 **Document type:** Product requirements and implementation reference  
 **Product:** Setu AI  
 **Audience:** Product, design, engineering, QA, operations, demo reviewers, and future AI agents  
-**Last verified:** 2026-07-18 IST  
+**Last verified:** 2026-08-11 IST  
 **Repository:** https://github.com/dharmeshmanglaniiitr-ship-it/setu-ai  
 **Production:** https://setu-ai-worker.dharmesh-manglani-iitr.workers.dev/  
 **Observability:** https://setu-ai-worker.dharmesh-manglani-iitr.workers.dev/observability  
 **Verified repository revision:** `a90a9f8`  
-**Verified test baseline:** 32 automated tests passing across 8 test files  
+**Verified test baseline:** 36 automated tests passing across 9 test files  
 
 ---
 
@@ -260,6 +260,7 @@ Status definitions:
 | `maps.app.goo.gl` audit | LIVE | Supported through redirect/crawler behavior |
 | `share.google` audit | LIVE | Explicit multi-stage resolver with edge fallback |
 | Business-name backend search | LIVE resilience path | Kept server-side; not advertised as the intended form input |
+| Official Google Places API enrichment | IMPLEMENTED / DEPENDENT | Best-effort `place_id` and core public fields resolved alongside the Apify-scored result; requires `GOOGLE_PLACES_API_KEY`; supplements rather than replaces Apify (Places API caps reviews at 5 and does not expose owner review replies); never blocks the audit or changes the score if absent or failing |
 | Deterministic 10-factor score | LIVE | Weighted sum; no AI scoring |
 | 30-second progress loader | LIVE | Time estimate, progress, stages, success/error states |
 | Lead capture | LIVE | Name, E.164 phone, email |
@@ -298,6 +299,7 @@ flowchart LR
   Owner[Business owner browser]
   CF[Cloudflare Worker + static assets]
   Apify[Apify Google Places crawler]
+  Places[Google Places API]
   Convex[(Convex)]
   OpenAI[OpenAI]
   Dodo[Dodo Payments]
@@ -307,6 +309,7 @@ flowchart LR
 
   Owner -->|audit, lead, chat, fix plan, approval| CF
   CF --> Apify
+  CF -.->|best-effort place_id enrichment| Places
   CF --> Convex
   CF --> OpenAI
   CF --> Dodo
@@ -327,6 +330,7 @@ Owns:
 - Static landing page and SPA fallback
 - `/api/*` public and internal routes
 - Apify invocation
+- Best-effort Google Places API enrichment (`place_id` and core public fields)
 - Deterministic scoring
 - Convex API coordination
 - OpenAI website report chat
@@ -1456,7 +1460,8 @@ Success:
   "category": "Category",
   "source": "apify",
   "findings": ["exactly 10 finding objects"],
-  "auditToken": "audit_..."
+  "auditToken": "audit_...",
+  "placeId": "optional — present only when Google Places API enrichment matched"
 }
 ```
 
@@ -1632,6 +1637,7 @@ Required:
 
 Optional/configurable:
 
+- `GOOGLE_PLACES_API_KEY` — enables best-effort `place_id`/core-field enrichment; audit behaves exactly as before when unset
 - `DODO_MODE` — current value `test`
 - `TELEGRAM_BOT_USERNAME` — current value `firstdsmbot`
 - `HERMES_WEBHOOK_URL`
